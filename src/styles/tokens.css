@@ -1,0 +1,92 @@
+:root {
+  font-family:
+    "Segoe UI Variable", "Segoe UI", "Microsoft YaHei", "PingFang SC",
+    sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  font-weight: 400;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-body: 14px;
+  --text-title: 16px;
+  --text-heading: 18px;
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 16px;
+  --motion-fast: 140ms;
+  --external-icon-bg: #fff;
+}
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f6f8;
+  --bg-elevated: #fff;
+  --bg-muted: #edf0f4;
+  --fg: #202938;
+  --fg-muted: #627084;
+  --fg-subtle: #6c788b;
+  --accent: #0f766e;
+  --accent-soft: rgba(15, 118, 110, 0.09);
+  --accent-border: rgba(15, 118, 110, 0.35);
+  --accent-ink: var(--accent-ink-light, #0f766e);
+  --on-accent: #fff;
+  --danger: #b42332;
+  --danger-soft: #fcecee;
+  --success: #18734a;
+  --favorite: #a56408;
+  --favorite-soft: #fff4de;
+  --cell-empty: #f4f6f8;
+  --cell-filled: #fff;
+  --cell-border: #e2e7ed;
+  --border-strong: #c8d0da;
+  --surface-hover: #f0f3f6;
+  --key-shadow: 0 2px 4px rgba(28, 43, 62, 0.045);
+  --shadow: 0 4px 16px rgba(28, 43, 62, 0.05);
+  --shadow-popover: 0 16px 48px rgba(20, 32, 49, 0.16);
+  --overlay: rgba(21, 29, 42, 0.32);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #171c24;
+  --bg-elevated: #202731;
+  --bg-muted: #29323e;
+  --fg: #edf1f7;
+  --fg-muted: #abb7c7;
+  --fg-subtle: #96a5b8;
+  --accent: #5bd6c2;
+  --accent-soft: rgba(91, 214, 194, 0.1);
+  --accent-border: rgba(91, 214, 194, 0.38);
+  --accent-ink: var(--accent-ink-dark, #7fdfcf);
+  --on-accent: #122a28;
+  --danger: #ff9ca6;
+  --danger-soft: #422b34;
+  --success: #78d4ab;
+  --favorite: #f4c269;
+  --favorite-soft: #3d3323;
+  --cell-empty: #1b222b;
+  --cell-filled: #293340;
+  --cell-border: #323d4b;
+  --border-strong: #4d5b6c;
+  --surface-hover: #2d3846;
+  --key-shadow: 0 2px 4px rgba(0, 0, 0, 0.12);
+  --shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+  --shadow-popover: 0 16px 48px rgba(0, 0, 0, 0.4);
+  --overlay: rgba(5, 9, 15, 0.6);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}

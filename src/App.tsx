@@ -1,0 +1,326 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { ClipboardPanel } from "./components/ClipboardPanel";
+import { DraftPanel } from "./components/DraftPanel";
+import { PinView } from "./components/PinView";
+import { ScreenshotOverlay } from "./components/ScreenshotOverlay";
+import { FirstRunBanner } from "./pages/FirstRunPage";
+import { PanelPage } from "./pages/PanelPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { applyAppearance } from "./lib/appearance";
+import type { AppConfig } from "./lib/types";
+import appIcon from "./assets/app-icon.png";
+import { UiIcon } from "./components/UiIcon";
+import "./styles/tokens.css";
+import "./App.css";
+import "./styles/home.css";
+
+type View = "panel" | "settings" | "clipboard" | "draft" | string;
+
+interface NavigatePayload {
+  view?: string;
+}
+
+const SHOW_GRACE_MS = 800;
+const BLUR_HIDE_DELAY_MS = 220;
+
+function isTopbarControl(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    Boolean(
+      target.closest(
+        "button,input,textarea,select,a,[role='button'],[contenteditable='true']",
+      ),
+    )
+  );
+}
+
+function currentWindowLabel(): string {
+  try {
+    return getCurrentWindow().label;
+  } catch {
+    return "main";
+  }
+}
+
+function App() {
+  const windowLabel = currentWindowLabel();
+  if (windowLabel === "screenshot") {
+    return <ScreenshotOverlay />;
+  }
+  if (windowLabel.startsWith("pin-")) {
+    return <PinView />;
+  }
+  return <MainApp />;
+}
+
+function MainApp() {
+  const [view, setView] = useState<View>("panel");
+  const [showFirstRun, setShowFirstRun] = useState(false);
+  const [openSearchToken, setOpenSearchToken] = useState(0);
+  const suppressBlurHideRef = useRef(false);
+  const hideOnBlurRef = useRef(true);
+  const shownAtRef = useRef(Date.now());
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const seen = await invoke<boolean>("get_first_run_seen");
+        if (!cancelled) setShowFirstRun(!seen);
+      } catch (e) {
+        console.error("get_first_run_seen failed", e);
+        if (!cancelled) setShowFirstRun(true);
+      }
+      try {
+        const cfg = await invoke<AppConfig>("get_config");
+        if (cancelled) return;
+        hideOnBlurRef.current = cfg.settings.hide_on_blur !== false;
+        applyAppearance(cfg.theme, cfg.accent);
+      } catch {
+        /* keep defaults */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!document.documentElement.getAttribute("data-theme")) {
+      document.documentElement.setAttribute("data-theme", "light");
+    }
+  }, []);
+
+  useEffect(() => {
+    let unlistenNav: (() => void) | undefined;
+    let unlistenShown: (() => void) | undefined;
+    try {
+      listen<NavigatePayload>("navigate", (event) => {
+        const next = event.payload?.view;
+        if (typeof next === "string" && next.length > 0) {
+          setView(next);
+        }
+      }).then((fn) => {
+        unlistenNav = fn;
+      }).catch(() => {
+        /* browser preview without Tauri */
+      });
+      listen("panel-shown", () => {
+        shownAtRef.current = Date.now();
+        setView("panel");
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            window.dispatchEvent(new Event("resize"));
+          });
+        });
+      }).then((fn) => {
+        unlistenShown = fn;
+      }).catch(() => {
+        /* browser preview without Tauri */
+      });
+    } catch {
+      /* browser preview without Tauri */
+    }
+    return () => {
+      unlistenNav?.();
+      unlistenShown?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+
+    const cancelHide = () => {
+      if (blurTimerRef.current) {
+        clearTimeout(blurTimerRef.current);
+        blurTimerRef.current = null;
+      }
+    };
+
+    const scheduleHide = () => {
+      if (!hideOnBlurRef.current || suppressBlurHideRef.current) return;
+      if (Date.now() - shownAtRef.current < SHOW_GRACE_MS) return;
+      cancelHide();
+      blurTimerRef.current = setTimeout(() => {
+        blurTimerRef.current = null;
+        if (suppressBlurHideRef.current) return;
+        void invoke("hide_panel").catch(console.error);
+      }, BLUR_HIDE_DELAY_MS);
+    };
+
+    const onWindowBlur = () => scheduleHide();
+    const onWindowFocus = () => cancelHide();
+    window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("focus", onWindowFocus);
+
+    try {
+      const win = getCurrentWindow();
+      win
+        .onFocusChanged(({ payload: focused }) => {
+          if (focused) {
+            cancelHide();
+            return;
+          }
+          scheduleHide();
+        })
+        .then((fn) => {
+          if (cancelled) {
+            fn();
+            return;
+          }
+          unlisten = fn;
+        })
+        .catch(() => {
+          /* browser preview without Tauri */
+        });
+    } catch {
+      /* browser preview without Tauri */
+    }
+    return () => {
+      cancelled = true;
+      window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("focus", onWindowFocus);
+      unlisten?.();
+      cancelHide();
+    };
+  }, []);
+
+  const isPanel = view === "panel";
+
+  const dismissFirstRun = useCallback(async () => {
+    try {
+      await invoke("set_first_run_seen", { seen: true });
+    } catch (e) {
+      console.error("set_first_run_seen failed", e);
+    }
+    setShowFirstRun(false);
+  }, []);
+
+  const openSettings = useCallback(() => setView("settings"), []);
+  const openClipboard = useCallback(() => setView("clipboard"), []);
+  const openScreenshot = useCallback(() => {
+    void invoke("start_screenshot").catch(console.error);
+  }, []);
+
+  const onSuppressBlurHideChange = useCallback((suppress: boolean) => {
+    suppressBlurHideRef.current = suppress;
+  }, []);
+
+  const onHideOnBlurChange = useCallback((enabled: boolean) => {
+    hideOnBlurRef.current = enabled;
+  }, []);
+
+  const onTopbarMouseDown = useCallback((event: ReactMouseEvent<HTMLElement>) => {
+    if (event.button !== 0 || event.detail > 1 || isTopbarControl(event.target)) {
+      return;
+    }
+
+    event.preventDefault();
+    void invoke("drag_main_window").catch(console.error);
+  }, []);
+
+  return (
+    <main className={`container app-shell kf-shell${isPanel ? " kf-shell--home" : ""}`}>
+      <header className="kf-topbar" onMouseDown={onTopbarMouseDown}>
+        <div className="kf-topbar__brand">
+          <span className="kf-topbar__logo" aria-hidden>
+            <img src={appIcon} alt="" />
+          </span>
+          <span className="kf-topbar__name">逸扉面板 · EffiPanel</span>
+          <span className="kf-topbar__badge">Win</span>
+        </div>
+
+        {isPanel ? (
+          <button
+            type="button"
+            className="kf-topbar__search"
+            onClick={() => {
+              setView("panel");
+              setOpenSearchToken((n) => n + 1);
+            }}
+          >
+            <span className="kf-topbar__search-icon" aria-hidden>
+              <UiIcon name="search" size={18} />
+            </span>
+            <span className="kf-topbar__search-placeholder">
+              搜索应用、键位、剪贴…
+            </span>
+          </button>
+        ) : (
+          <div className="kf-topbar__search kf-topbar__search--spacer" />
+        )}
+
+        <div className="kf-topbar__actions">
+          <button
+            type="button"
+            className="kf-topbar__icon"
+            title="剪贴板"
+            onClick={openClipboard}
+          >
+            <UiIcon name="clipboard" />
+          </button>
+          <button
+            type="button"
+            className="kf-topbar__icon"
+            title="设置"
+            onClick={openSettings}
+          >
+            <UiIcon name="settings" />
+          </button>
+          <div className="kf-topbar__winbtns">
+            <button
+              type="button"
+              className="kf-topbar__winbtn"
+              title="隐藏"
+              onClick={() => void invoke("hide_panel").catch(console.error)}
+            >
+              <UiIcon name="minus" size={18} />
+            </button>
+            <button
+              type="button"
+              className="kf-topbar__winbtn kf-topbar__winbtn--close"
+              title="隐藏"
+              onClick={() => void invoke("hide_panel").catch(console.error)}
+            >
+              <UiIcon name="close" size={18} />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {showFirstRun && isPanel ? (
+        <FirstRunBanner onDismiss={dismissFirstRun} onOpenSettings={openSettings} />
+      ) : null}
+
+      <div className="kf-body">
+        {view === "settings" ? (
+          <SettingsPage
+            onBack={() => setView("panel")}
+            onSuppressBlurHideChange={onSuppressBlurHideChange}
+            onHideOnBlurChange={onHideOnBlurChange}
+          />
+        ) : view === "clipboard" ? (
+          <ClipboardPanel onBack={() => setView("panel")} />
+        ) : view === "draft" ? (
+          <DraftPanel onBack={() => setView("panel")} />
+        ) : (
+          <PanelPage
+            active={isPanel}
+            onSuppressBlurHideChange={onSuppressBlurHideChange}
+            onOpenClipboard={openClipboard}
+            onOpenScreenshot={openScreenshot}
+            openSearchToken={openSearchToken}
+          />
+        )}
+      </div>
+    </main>
+  );
+}
+
+export default App;
